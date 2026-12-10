@@ -2,10 +2,8 @@
 
 #include <lgfx/v1/lgfx_fonts.hpp>
 
-#include <cmath>
-#include <cstdio>
+#include <algorithm>
 #include <cstddef>
-#include <cstring>
 
 #include "config.h"
 #include "hardware/display.h"
@@ -14,31 +12,9 @@
 namespace {
 
 constexpr int kLineGap = 6;
-const int kCenterX = config::kDisplayWidth / 2;
-const int kCenterY = config::kDisplayHeight / 2;
-
-constexpr int kSpinnerDotCount = 10;
-constexpr int kSpinnerRadius = 113;
-constexpr int kSpinnerDotRadius = 2;
-constexpr int kSpinnerEraseRadius = 4;
-constexpr float kSpinnerStepDeg = 6.0f;
-
-struct SpinnerDot {
-  int x = 0;
-  int y = 0;
-  bool drawn = false;
-};
-
-char s_connecting_ssid[33];
-char s_ssid_line[33];
-constexpr int kConnectingTextMaxWidthPx = 220;
-float s_spinner_angle_deg = -90.0f;
-SpinnerDot s_spinner_dots[kSpinnerDotCount];
-bool s_connecting_text_drawn = false;
 
 constexpr auto& kGfxTitle = fonts::FreeSans18pt7b;
 constexpr auto& kGfxBody = fonts::FreeSans12pt7b;
-constexpr auto& kGfxDetail = fonts::Font2;
 constexpr auto& kPortalGfxTitle = fonts::FreeSansBold18pt7b;
 constexpr auto& kPortalGfxBody = fonts::FreeSansBold12pt7b;
 constexpr auto& kPortalGfxEmphasis = fonts::FreeSansBold18pt7b;
@@ -50,160 +26,71 @@ struct TextLine {
   const lgfx::GFXfont* gfx_font;
 };
 
-int lineHeightGfx(const lgfx::GFXfont* font) {
-  displayFontSetBitmap(tft, font);
-  return tft.fontHeight();
-}
-
-int lineHeightVlw(float size) {
-  displayFontSetSmoothSize(tft, size);
-  return tft.fontHeight();
-}
-
-void applyLineStyle(const TextLine& line) {
+void applyLineStyle(const TextLine& line, float scale) {
   if (displayFontIsSmooth()) {
-    displayFontSetSmoothSize(tft, line.vlw_size);
+    displayFontSetSmoothSize(tft, line.vlw_size * scale);
   } else {
     displayFontSetBitmap(tft, line.gfx_font);
   }
 }
 
 void drawTextBlock(uint16_t bg, uint16_t fg, const TextLine* lines, size_t count) {
+  tft.setRadarViewport(false);
   tft.fillScreen(bg);
   tft.setTextColor(fg, bg);
   tft.setTextDatum(textdatum_t::middle_center);
 
+  const int center_x = tft.width() / 2;
+  const float scale = std::min(tft.width() / 240.0f, tft.height() / 180.0f);
   int total_h = 0;
   for (size_t i = 0; i < count; ++i) {
-    if (displayFontIsSmooth()) {
-      total_h += lineHeightVlw(lines[i].vlw_size);
-    } else {
-      total_h += lineHeightGfx(lines[i].gfx_font);
-    }
+    applyLineStyle(lines[i], scale);
+    total_h += tft.fontHeight();
     if (i + 1 < count) {
       total_h += kLineGap;
     }
   }
 
-  int y = (config::kDisplayHeight - total_h) / 2;
+  int y = (tft.height() - total_h) / 2;
   for (size_t i = 0; i < count; ++i) {
-    applyLineStyle(lines[i]);
-    const int h =
-        displayFontIsSmooth() ? lineHeightVlw(lines[i].vlw_size)
-                              : lineHeightGfx(lines[i].gfx_font);
-    tft.drawString(lines[i].text, kCenterX, y + h / 2);
+    applyLineStyle(lines[i], scale);
+    const int h = tft.fontHeight();
+    tft.drawString(lines[i].text, center_x, y + h / 2);
     y += h + kLineGap;
   }
 }
 
-constexpr float kConnectingDetailVlw = 0.92f;
-
-void applyConnectingDetailStyle() {
-  if (displayFontIsSmooth()) {
-    displayFontSetSmoothSize(tft, kConnectingDetailVlw);
-  } else {
-    displayFontSetBitmap(tft, &kConnectingGfxDetail);
-  }
-}
-
-/** SSID on one line; truncate with … if wider than kConnectingTextMaxWidthPx. */
-void fitSsidLine() {
-  strncpy(s_ssid_line, s_connecting_ssid, sizeof(s_ssid_line) - 1);
-  s_ssid_line[sizeof(s_ssid_line) - 1] = '\0';
-  applyConnectingDetailStyle();
-  if (tft.textWidth(s_ssid_line) <= kConnectingTextMaxWidthPx) {
-    return;
-  }
-  const size_t len = strlen(s_connecting_ssid);
-  for (size_t n = len; n > 0; --n) {
-    snprintf(s_ssid_line, sizeof(s_ssid_line), "%.*s…", static_cast<int>(n),
-             s_connecting_ssid);
-    if (tft.textWidth(s_ssid_line) <= kConnectingTextMaxWidthPx) {
-      return;
-    }
-  }
-  strncpy(s_ssid_line, "…", sizeof(s_ssid_line) - 1);
-  s_ssid_line[sizeof(s_ssid_line) - 1] = '\0';
-}
-
-void drawConnectingText() {
-  tft.fillScreen(config::kColorBlack);
-
-  tft.setTextDatum(textdatum_t::middle_center);
-  tft.setTextColor(config::kTextOnBlack, config::kColorBlack);
-
-  applyConnectingDetailStyle();
-  const int detail_h = tft.fontHeight();
-  const int total_h = detail_h * 2 + kLineGap;
-  const int block_top = (config::kDisplayHeight - total_h) / 2;
-  constexpr int kPanelPadY = 8;
-  tft.fillRect(kCenterX - kConnectingTextMaxWidthPx / 2, block_top - kPanelPadY,
-               kConnectingTextMaxWidthPx, total_h + kPanelPadY * 2, config::kColorBlack);
-
-  int y = block_top;
-  tft.drawString("Connecting to", kCenterX, y + detail_h / 2);
-  y += detail_h + kLineGap;
-  tft.drawString(s_ssid_line, kCenterX, y + detail_h / 2);
-
-  s_connecting_text_drawn = true;
-}
-
-void eraseSpinnerDots() {
-  for (int i = 0; i < kSpinnerDotCount; ++i) {
-    if (!s_spinner_dots[i].drawn) {
-      continue;
-    }
-    tft.fillCircle(s_spinner_dots[i].x, s_spinner_dots[i].y, kSpinnerEraseRadius,
-                   config::kColorBlack);
-    s_spinner_dots[i].drawn = false;
-  }
-}
-
-void drawSpinnerDots() {
-  constexpr float kDegToRad = 0.01745329252f;
-  const float head_rad = s_spinner_angle_deg * kDegToRad;
-
-  for (int i = 0; i < kSpinnerDotCount; ++i) {
-    const float a = head_rad - static_cast<float>(i) * (6.283185307f / kSpinnerDotCount);
-    const int x = kCenterX + static_cast<int>(std::lround(std::cos(a) * kSpinnerRadius));
-    const int y = kCenterY + static_cast<int>(std::lround(std::sin(a) * kSpinnerRadius));
-
-    const int fade = 255 - i * 22;
-    const uint16_t color = tft.color565(0, fade, 0);
-    tft.fillSmoothCircle(x, y, kSpinnerDotRadius, color);
-
-    s_spinner_dots[i].x = x;
-    s_spinner_dots[i].y = y;
-    s_spinner_dots[i].drawn = true;
-  }
+void drawRadarLogo(int x, int y) {
+  const uint16_t grid = tft.color565(39, 93, 110);
+  const uint16_t rim = tft.color565(76, 182, 183);
+  const uint16_t aircraft = tft.color565(224, 248, 255);
+  tft.drawFastHLine(x - 45, y, 91, grid);
+  tft.drawFastVLine(x, y - 45, 91, grid);
+  tft.drawCircle(x, y, 27, grid);
+  tft.drawCircle(x, y, 45, rim);
+  tft.fillSmoothCircle(x - 29, y + 17, 3.0f, rim);
+  tft.fillSmoothCircle(x + 27, y - 18, 3.0f, rim);
+  tft.fillTriangle(x, y - 23, x - 5, y + 21, x + 5, y + 21, aircraft);
+  tft.fillTriangle(x, y - 8, x - 23, y + 13, x + 23, y + 13, aircraft);
+  tft.fillTriangle(x, y + 12, x - 11, y + 23, x + 11, y + 23, aircraft);
 }
 
 }  // namespace
 
-void statusScreenConnectingBegin(const char* ssid) {
-  const char* name = (ssid != nullptr && ssid[0] != '\0') ? ssid : "network";
-  strncpy(s_connecting_ssid, name, sizeof(s_connecting_ssid) - 1);
-  s_connecting_ssid[sizeof(s_connecting_ssid) - 1] = '\0';
-  fitSsidLine();
-  s_spinner_angle_deg = -90.0f;
-  for (auto& dot : s_spinner_dots) {
-    dot.drawn = false;
+void statusScreenStarting() {
+  tft.setRadarViewport(false);
+  tft.fillScreen(config::kColorBlack);
+  const int x = tft.width() / 2;
+  const int y = tft.height() / 2 - 15;
+  drawRadarLogo(x, y);
+  tft.setTextDatum(textdatum_t::middle_center);
+  tft.setTextColor(tft.color565(167, 193, 205), config::kColorBlack);
+  if (displayFontEnsureLoaded(tft)) {
+    displayFontSetSmoothSize(tft, 0.85f);
+  } else {
+    displayFontSetBitmap(tft, &kConnectingGfxDetail);
   }
-  s_connecting_text_drawn = false;
-  drawConnectingText();
-  drawSpinnerDots();
-}
-
-void statusScreenConnectingTick() {
-  if (!s_connecting_text_drawn) {
-    drawConnectingText();
-  }
-  eraseSpinnerDots();
-  s_spinner_angle_deg += kSpinnerStepDeg;
-  if (s_spinner_angle_deg >= 270.0f) {
-    s_spinner_angle_deg -= 360.0f;
-  }
-  drawSpinnerDots();
+  tft.drawString("WLAN wird verbunden ...", x, y + 67);
 }
 
 void statusScreenPortal() {

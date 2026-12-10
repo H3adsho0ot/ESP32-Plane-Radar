@@ -23,14 +23,6 @@ uint8_t s_range_index = kDefaultRangeIndex;
 bool s_use_miles = false;
 bool s_show_runways = true;
 
-void saveRangeIndex() {
-  if (!s_prefs.begin(kPrefsNamespace, false)) {
-    return;
-  }
-  s_prefs.putUChar(kPrefsRangeKey, s_range_index);
-  s_prefs.end();
-}
-
 void saveUseMiles() {
   if (!s_prefs.begin(kPrefsNamespace, false)) {
     return;
@@ -75,14 +67,21 @@ void rangeInit() {
 
 void rangeNext() {
   s_range_index = static_cast<uint8_t>((s_range_index + 1) % kRangePresetCount);
-  saveRangeIndex();
+}
+
+void rangeSave() {
+  if (!s_prefs.begin(kPrefsNamespace, false)) {
+    return;
+  }
+  s_prefs.putUChar(kPrefsRangeKey, s_range_index);
+  s_prefs.end();
 }
 
 const RangePreset& rangeCurrent() { return kRangePresets[s_range_index]; }
 
 uint8_t rangeIndex() { return s_range_index; }
 
-float fetchRadiusKm() {
+float screenRadiusKm() {
   const float outer_km = rangeCurrent().outer_km;
   const float screen_r_px =
       static_cast<float>(kCenterX - kBeyondRingScreenMarginPx);

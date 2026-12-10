@@ -1,0 +1,20 @@
+{
+  "options": {
+    "paths": {
+      "styles": "styles",
+      "sprites": "sprites"
+    },
+    "formatOptions": {
+      "jpeg": {
+        "quality": 76
+      }
+    }
+  },
+  "styles": {
+    "fiord-color": {
+      "style": "fiord-radar.json",
+      "serve_rendered": true
+    }
+  },
+  "data": {}
+}

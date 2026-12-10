@@ -15,7 +15,11 @@
 #endif
 
 #include "config.h"
+#include "hardware/display.h"
+#include "services/portal_location_html.h"
+#include "services/portal_night_html.h"
 #include "services/radar_location.h"
+#include "services/radar_map.h"
 #include "ui/radar_range.h"
 #include "ui/status_screens.h"
 
@@ -27,7 +31,7 @@ bool s_long_press_handled = false;
 bool s_boot_interrupt_attached = false;
 
 void IRAM_ATTR onBootButtonIsr() {
-  const bool down = digitalRead(config::kBootPin) == LOW;
+  const bool down = digitalRead(board::kBootPin) == LOW;
   const unsigned long now = millis();
   portENTER_CRITICAL_ISR(&s_boot_mux);
   if (down) {
@@ -44,11 +48,11 @@ void IRAM_ATTR onBootButtonIsr() {
 }
 
 void initBootButton() {
-  pinMode(config::kBootPin, INPUT_PULLUP);
+  pinMode(board::kBootPin, INPUT_PULLUP);
   if (s_boot_interrupt_attached) {
     return;
   }
-  attachInterrupt(digitalPinToInterrupt(static_cast<uint8_t>(config::kBootPin)),
+  attachInterrupt(digitalPinToInterrupt(static_cast<uint8_t>(board::kBootPin)),
                   onBootButtonIsr, CHANGE);
   s_boot_interrupt_attached = true;
 }
@@ -76,6 +80,20 @@ WiFiManagerParameter s_param_lat("radar_lat", "Latitude (deg)", "0",
                                 kCoordParamLen, kCoordInputAttrs);
 WiFiManagerParameter s_param_lon("radar_lon", "Longitude (deg)", "0",
                                 kCoordParamLen, kCoordInputAttrs);
+WiFiManagerParameter s_param_phone_location(kPortalLocationHtml);
+WiFiManagerParameter s_param_map(
+    "map_style", "OpenMapTiles style URL (optional)", "",
+    services::radar_map::kStyleUrlLength,
+    "type=\"url\" placeholder=\"http://tileserver:8080/styles/dark\" autocomplete=\"off\"");
+WiFiManagerParameter s_param_credits(
+    "<p>Map sources &middot; "
+    "&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors (ODbL)</a>"
+    " &middot; &copy; <a href=\"https://openmaptiles.org/\">OpenMapTiles</a></p>"
+#if PLANE_RADAR_HAS_TOUCH
+    "<p>Weather data &middot; <a href=\"https://open-meteo.com/\">Open-Meteo</a>"
+    " (<a href=\"https://creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a>)</p>"
+#endif
+);
 
 char s_miles_checkbox_attrs[32] = "type=\"checkbox\"";
 WiFiManagerParameter s_param_miles("use_miles", "Display distances in miles", "T", 2,
@@ -85,6 +103,82 @@ char s_runways_checkbox_attrs[32] = "type=\"checkbox\"";
 WiFiManagerParameter s_param_runways("show_runways", "Show airport runways", "T", 2,
                                      s_runways_checkbox_attrs, WFM_LABEL_AFTER);
 
+#if PLANE_RADAR_HAS_BACKLIGHT
+WiFiManagerParameter s_param_night_header(
+    "<fieldset><legend>Night mode</legend>"
+    "<p>Use Berlin time. Equal start and end times disable automatic dimming.</p>");
+WiFiManagerParameter s_param_night_start(
+    "night_start", "Start", "22:00", 5, "type=\"time\" step=\"60\" required");
+WiFiManagerParameter s_param_night_end(
+    "night_end", "End", "09:00", 5, "type=\"time\" step=\"60\" required");
+WiFiManagerParameter s_param_night_brightness(
+    "night_brightness", "Night brightness", "8", 3, "type=\"range\" min=\"1\" max=\"255\" step=\"1\"");
+WiFiManagerParameter s_param_night_preview(kPortalNightPreviewHtml);
+
+bool parseTimeOfDay(const char* text, uint16_t& minute) {
+  if (!text || strlen(text) != 5 || text[2] != ':' ||
+      text[0] < '0' || text[0] > '9' || text[1] < '0' || text[1] > '9' ||
+      text[3] < '0' || text[3] > '9' || text[4] < '0' || text[4] > '9') {
+    return false;
+  }
+  const unsigned hour = (text[0] - '0') * 10 + (text[1] - '0');
+  const unsigned minutes = (text[3] - '0') * 10 + (text[4] - '0');
+  if (hour >= 24 || minutes >= 60) {
+    return false;
+  }
+  minute = hour * 60 + minutes;
+  return true;
+}
+
+bool parseBrightness(const char* text, uint8_t& level) {
+  if (!text || !text[0] || strlen(text) > 3) {
+    return false;
+  }
+  unsigned value = 0;
+  for (const char* digit = text; *digit; ++digit) {
+    if (*digit < '0' || *digit > '9') {
+      return false;
+    }
+    value = value * 10 + (*digit - '0');
+  }
+  if (value == 0 || value > 255) {
+    return false;
+  }
+  level = static_cast<uint8_t>(value);
+  return true;
+}
+
+void setPortalTime(WiFiManagerParameter& parameter, uint16_t minute) {
+  char text[8];
+  snprintf(text, sizeof(text), "%02u:%02u",
+           static_cast<unsigned>(minute / 60), static_cast<unsigned>(minute % 60));
+  parameter.setValue(text, 5);
+}
+
+void setupPreviewRoute() {
+  static const char* headers[] = {"Content-Type"};
+  s_wm.server->collectHeaders(headers, 1);
+  s_wm.server->on("/night-preview", HTTP_POST, [] {
+    auto& server = *s_wm.server;
+    if (server.header("Content-Type") != "application/json") {
+      server.send(415, "text/plain", "Expected application/json");
+      return;
+    }
+    const String body = server.arg("plain");
+    uint8_t level = 0;
+    if (body == "null") {
+      displayEndBrightnessPreview();
+    } else if (parseBrightness(body.c_str(), level)) {
+      displayPreviewNightBrightness(level);
+    } else {
+      server.send(400, "text/plain", "Expected brightness 1 to 255");
+      return;
+    }
+    server.send(204);
+  });
+}
+#endif
+
 void refreshPortalParamValues() {
   char lat_buf[kCoordParamLen + 1];
   char lon_buf[kCoordParamLen + 1];
@@ -92,12 +186,22 @@ void refreshPortalParamValues() {
   snprintf(lon_buf, sizeof(lon_buf), "%.6f", services::location::lon());
   s_param_lat.setValue(lat_buf, kCoordParamLen);
   s_param_lon.setValue(lon_buf, kCoordParamLen);
+  s_param_map.setValue(services::radar_map::styleUrl(),
+                       services::radar_map::kStyleUrlLength);
   snprintf(s_miles_checkbox_attrs, sizeof(s_miles_checkbox_attrs), "type=\"checkbox\"%s",
            ui::radar::useMiles() ? " checked" : "");
   s_param_miles.setValue("T", 2);
   snprintf(s_runways_checkbox_attrs, sizeof(s_runways_checkbox_attrs),
            "type=\"checkbox\"%s", ui::radar::showRunways() ? " checked" : "");
   s_param_runways.setValue("T", 2);
+#if PLANE_RADAR_HAS_BACKLIGHT
+  const auto night = displayNightSettings();
+  setPortalTime(s_param_night_start, night.start_minute);
+  setPortalTime(s_param_night_end, night.end_minute);
+  char brightness[4];
+  snprintf(brightness, sizeof(brightness), "%u", static_cast<unsigned>(night.brightness));
+  s_param_night_brightness.setValue(brightness, 3);
+#endif
 }
 
 void onPortalParamsSaved() {
@@ -107,7 +211,20 @@ void onPortalParamsSaved() {
   }
   ui::radar::saveMilesFromPortal(s_param_miles.getValue());
   ui::radar::saveRunwaysFromPortal(s_param_runways.getValue());
+  if (!services::radar_map::saveStyleUrl(s_param_map.getValue())) {
+    Serial.println("map: could not save the TileServer GL style URL");
+  }
 
+#if PLANE_RADAR_HAS_BACKLIGHT
+  DisplayNightSettings night{};
+  if (!parseTimeOfDay(s_param_night_start.getValue(), night.start_minute) ||
+      !parseTimeOfDay(s_param_night_end.getValue(), night.end_minute) ||
+      !parseBrightness(s_param_night_brightness.getValue(), night.brightness) ||
+      !displaySaveNightSettings(night)) {
+    Serial.println("display: night settings kept after invalid or missing values");
+    displayEndBrightnessPreview();
+  }
+#endif
   refreshPortalParamValues();
 }
 
@@ -115,8 +232,19 @@ void attachPortalParams(WiFiManager& wm) {
   refreshPortalParamValues();
   wm.addParameter(&s_param_lat);
   wm.addParameter(&s_param_lon);
+  wm.addParameter(&s_param_phone_location);
+  wm.addParameter(&s_param_map);
+  wm.addParameter(&s_param_credits);
   wm.addParameter(&s_param_miles);
   wm.addParameter(&s_param_runways);
+#if PLANE_RADAR_HAS_BACKLIGHT
+  wm.addParameter(&s_param_night_header);
+  wm.addParameter(&s_param_night_start);
+  wm.addParameter(&s_param_night_end);
+  wm.addParameter(&s_param_night_brightness);
+  wm.addParameter(&s_param_night_preview);
+  wm.setWebServerCallback(setupPreviewRoute);
+#endif
   wm.setSaveParamsCallback(onPortalParamsSaved);
 }
 
@@ -255,6 +383,9 @@ void stopLanWebPortal() {
     return;
   }
   s_wm.stopWebPortal();
+#if PLANE_RADAR_HAS_BACKLIGHT
+  displayEndBrightnessPreview();
+#endif
 #ifdef WM_MDNS
   MDNS.end();
 #endif
@@ -276,15 +407,14 @@ void startStaConnect(const String& ssid, const String& pass) {
   }
 }
 
-bool waitForLinkWithUi(const char* ssid_for_ui, unsigned long attempt_ms) {
+bool waitForLink(unsigned long attempt_ms) {
   const unsigned long deadline = millis() + attempt_ms;
   while (millis() < deadline) {
     if (wifiLinkUp()) {
       return true;
     }
     bootButtonPollLongPress();
-    statusScreenConnectingTick();
-    delay(config::kWifiConnectingFrameMs);
+    delay(config::kWifiConnectPollMs);
   }
   return wifiLinkUp();
 }
@@ -294,9 +424,8 @@ bool tryConnectWithUi(const String& ssid, const String& pass, bool show_ui) {
     return true;
   }
 
-  const char* ui_ssid = ssid.length() > 0 ? ssid.c_str() : "network";
   if (show_ui) {
-    statusScreenConnectingBegin(ui_ssid);
+    statusScreenStarting();
   }
 
   for (uint8_t attempt = 1; attempt <= config::kWifiConnectAttempts; ++attempt) {
@@ -310,7 +439,7 @@ bool tryConnectWithUi(const String& ssid, const String& pass, bool show_ui) {
 
     startStaConnect(ssid, pass);
 
-    if (waitForLinkWithUi(ui_ssid, config::kWifiConnectAttemptMs)) {
+    if (waitForLink(config::kWifiConnectAttemptMs)) {
       return true;
     }
   }
@@ -361,11 +490,20 @@ bool openConfigPortal() {
   s_wm.startConfigPortal(config::kPortalApName);
   while (s_wm.getConfigPortalActive()) {
     bootButtonPollLongPress();
+#if PLANE_RADAR_HAS_BACKLIGHT
+    displayUpdateBrightness();
+#endif
     if (s_wm.process()) {
+#if PLANE_RADAR_HAS_BACKLIGHT
+      displayEndBrightnessPreview();
+#endif
       return true;
     }
     delay(10);
   }
+#if PLANE_RADAR_HAS_BACKLIGHT
+  displayEndBrightnessPreview();
+#endif
   return wifiLinkUp();
 }
 
@@ -385,7 +523,7 @@ bool wifiShowsSetupScreenOnBoot() {
 }
 
 bool wifiBootButtonPressed() {
-  return digitalRead(config::kBootPin) == LOW;
+  return digitalRead(board::kBootPin) == LOW;
 }
 
 void bootButtonInit() { initBootButton(); }

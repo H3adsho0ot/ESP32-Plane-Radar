@@ -1,0 +1,11 @@
+{
+  "name": "plane-radar-fiord-map",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "tileserver-gl --config config.json --port 8080"
+  },
+  "dependencies": {
+    "tileserver-gl": "5.7.0"
+  }
+}

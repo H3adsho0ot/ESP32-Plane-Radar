@@ -163,16 +163,8 @@ bool segmentIntersectsDisc(int x0, int y0, int x1, int y1) {
 }
 
 void drawBoldRunwayLabel(lgfx::LGFXBase& gfx, const char* ident, int mx, int my) {
-  const int tw = gfx.textWidth(ident);
-  const int th = gfx.fontHeight();
-  constexpr int kPadX = 2;
-  constexpr int kPadY = 1;
-
   gfx.setTextDatum(textdatum_t::bottom_center);
-  const int left = mx - tw / 2 - kPadX;
-  const int top = my - th - kPadY;
-  gfx.fillRect(left, top, tw + kPadX * 2, th + kPadY, radar::kColorBackground);
-  gfx.setTextColor(radar::kColorRunwayLabel, radar::kColorBackground);
+  gfx.setTextColor(radar::kColorRunwayLabel);
   gfx.drawString(ident, mx - 1, my);
   gfx.drawString(ident, mx + 1, my);
   gfx.drawString(ident, mx, my);
@@ -253,7 +245,7 @@ void drawLargeAirportRunways(lgfx::LGFXBase& gfx) {
     return;
   }
   displayFontEnsureLoaded(gfx);
-  const float radius_km = radar::fetchRadiusKm();
+  const float radius_km = radar::screenRadiusKm();
 
   uint16_t label_airports[kMaxAirportLabels];
   size_t label_count = 0;

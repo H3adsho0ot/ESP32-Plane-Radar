@@ -1,0 +1,106 @@
+{
+  "version": 8,
+  "name": "Fiord Color Radar",
+  "metadata": {
+    "plane-radar:upstream": "https://github.com/openmaptiles/fiord-color-gl-style/tree/a7faefb06d6bed62c1fa05b45ac20d90051067ed"
+  },
+  "sources": {
+    "openmaptiles": {
+      "type": "vector",
+      "url": "https://tiles.openfreemap.org/planet",
+      "attribution": "© <a href=\"https://openmaptiles.org/\">OpenMapTiles</a> © <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a>"
+    }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": { "background-color": "#2b2b4d" }
+    },
+    {
+      "id": "woods",
+      "type": "fill",
+      "source": "openmaptiles",
+      "source-layer": "landcover",
+      "filter": ["==", "class", "wood"],
+      "paint": { "fill-color": "#275232" }
+    },
+    {
+      "id": "parks",
+      "type": "fill",
+      "source": "openmaptiles",
+      "source-layer": "park",
+      "paint": { "fill-color": "#275232" }
+    },
+    {
+      "id": "waterway",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "waterway",
+      "filter": ["in", "class", "river", "canal"],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "#308bd0",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 7, 1.5, 12, 2.5]
+      }
+    },
+    {
+      "id": "water",
+      "type": "fill",
+      "source": "openmaptiles",
+      "source-layer": "water",
+      "filter": ["==", "$type", "Polygon"],
+      "paint": { "fill-color": "#308bd0" }
+    },
+    {
+      "id": "local-roads",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "transportation",
+      "minzoom": 11,
+      "filter": ["all", ["==", "$type", "LineString"], ["in", "class", "secondary", "tertiary"]],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "#936e4b",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 11, 0.65, 14, 1.4]
+      }
+    },
+    {
+      "id": "main-roads",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "transportation",
+      "filter": ["all", ["==", "$type", "LineString"], ["in", "class", "trunk", "primary"]],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "#ecac52",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 7, 1.0, 12, 1.8]
+      }
+    },
+    {
+      "id": "motorways",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "transportation",
+      "filter": ["all", ["==", "$type", "LineString"], ["==", "class", "motorway"]],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "#ffce63",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 7, 1.8, 12, 2.8]
+      }
+    },
+    {
+      "id": "runways",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "aeroway",
+      "minzoom": 10,
+      "filter": ["all", ["==", "$type", "LineString"], ["==", "class", "runway"]],
+      "layout": { "line-cap": "round" },
+      "paint": {
+        "line-color": "#829bb1",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.0, 14, 3.5]
+      }
+    }
+  ]
+}

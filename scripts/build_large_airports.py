@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build runway dataset from OurAirports (large_airport only)."""
+"""Build runway data for large airports and explicitly included airfields."""
 
 from __future__ import annotations
 
@@ -20,6 +20,10 @@ RUNWAYS_URL = (
     "https://raw.githubusercontent.com/davidmegginson/ourairports-data/main/"
     "runways.csv"
 )
+
+# OurAirports lists EDKB's runway but omits its threshold coordinates.
+# 11/29 thresholds: https://skyvector.com/airport/EDKB/Bonn-Hangelar-Airport
+ADDITIONAL_RUNWAYS = {"EDKB": (507703333, 71576667, 507678333, 71681667, 800)}
 
 def fetch_csv(url: str) -> list[dict[str, str]]:
     with urllib.request.urlopen(url, timeout=60) as resp:
@@ -67,9 +71,9 @@ def build_dataset() -> tuple[
 
     large_idents: dict[str, tuple[int, int]] = {}
     for a in airports:
-        if a.get("type") != "large_airport":
-            continue
         ident = (a.get("ident") or "").strip()
+        if a.get("type") != "large_airport" and ident not in ADDITIONAL_RUNWAYS:
+            continue
         if len(ident) != 4:
             continue
         lat = coord_e7(a.get("latitude_deg"))
@@ -79,7 +83,8 @@ def build_dataset() -> tuple[
         large_idents[ident] = (lat, lon)
 
     airport_rows = sorted(
-        (ident, lat, lon) for ident, (lat, lon) in large_idents.items()
+        ((ident, lat, lon) for ident, (lat, lon) in large_idents.items()),
+        key=lambda row: (row[0] in ADDITIONAL_RUNWAYS, row[0]),
     )
     airport_index = {ident: idx for idx, (ident, _, _) in enumerate(airport_rows)}
 
@@ -115,6 +120,12 @@ def build_dataset() -> tuple[
                 length_m,
             )
         )
+
+    with_runways = {row[0] for row in segments}
+    for ident, runway in ADDITIONAL_RUNWAYS.items():
+        idx = airport_index.get(ident)
+        if idx is not None and idx not in with_runways:
+            segments.append((idx, *runway))
 
     segments.sort(key=lambda row: (row[0], -row[5]))
     return airport_rows, segments

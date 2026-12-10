@@ -1,7 +1,6 @@
 #include "services/adsb_client.h"
 
 #include <HTTPClient.h>
-#include <WiFiClientSecure.h>
 
 #include <ArduinoJson.h>
 
@@ -9,9 +8,11 @@
 #include <freertos/semphr.h>
 
 #include <cstring>
+#include <string_view>
 
 #include "config.h"
 #include "services/http_body_framing.h"
+#include "services/http_socket_source.h"
 
 namespace services::adsb {
 
@@ -21,6 +22,8 @@ constexpr char kApiBase[] = "https://opendata.adsb.fi/api/v3/lat/";
 constexpr float kKmPerNm = 1.852f;
 constexpr int kConnectTimeoutMs = 5000;  // TLS handshake needs room
 constexpr unsigned long kRequestTimeoutMs = 6000;
+constexpr unsigned long kHandshakeTimeoutSec = 10;
+constexpr uint32_t kMilitaryDbFlag = 1U;
 
 Aircraft s_aircraft[kMaxAircraft];
 size_t s_aircraft_count = 0;
@@ -51,8 +54,8 @@ void pollNetwork() {
 
 int performGetWithPoll(HTTPClient& http) {
   http.setConnectTimeout(kConnectTimeoutMs);
-  const unsigned long deadline = millis() + kRequestTimeoutMs;
-  while (millis() < deadline) {
+  const unsigned long started_ms = millis();
+  while (millis() - started_ms < kRequestTimeoutMs) {
     pollNetwork();
     const int code = http.GET();
     if (code > 0) {
@@ -66,67 +69,7 @@ int performGetWithPoll(HTTPClient& http) {
   }
   return HTTPC_ERROR_READ_TIMEOUT;
 }
-
-/**
- * Pumps the socket one byte at a time, in blocks, without buffering the whole
- * response.
- *
- * Each refill runs the network poll callback, which is why HTTPClient's own
- * body readers (getString/writeToStream) can't be used here -- they block
- * without giving the fetch task a chance to poll. That also means they can't
- * de-chunk for us, so the wire image comes out raw and BodyFramer unwraps it.
- *
- * Where the body ends is BodyFramer's business, not this class's: it stops
- * pulling at the right byte. Reading a little past that point into buffer_ is
- * harmless while the connection is torn down after every fetch.
- */
-class PollingSocketSource {
- public:
-  PollingSocketSource(HTTPClient& http, WiFiClient& stream,
-                      unsigned long deadline)
-      : http_(&http), stream_(&stream), deadline_(deadline) {}
-
-  /** Next raw byte, or -1 once the socket closes or the deadline passes. */
-  int read() {
-    if (pos_ >= len_ && !refill()) {
-      return -1;
-    }
-    return static_cast<unsigned char>(buffer_[pos_++]);
-  }
-
- private:
-  bool refill() {
-    pos_ = 0;
-    len_ = 0;
-    while (millis() < deadline_) {
-      pollNetwork();
-      const int available = stream_->available();
-      if (available > 0) {
-        const int to_read = available > static_cast<int>(sizeof(buffer_))
-                                ? static_cast<int>(sizeof(buffer_))
-                                : available;
-        const int read_bytes = stream_->readBytes(buffer_, to_read);
-        if (read_bytes > 0) {
-          len_ = static_cast<size_t>(read_bytes);
-          return true;
-        }
-      }
-      if (!http_->connected() && stream_->available() <= 0) {
-        break;  // server closed and the socket is drained
-      }
-      delay(1);
-    }
-    return false;
-  }
-
-  HTTPClient* http_;
-  WiFiClient* stream_;
-  unsigned long deadline_;
-  char buffer_[512];
-  size_t pos_ = 0;
-  size_t len_ = 0;
-};
-
+using services::http::PollingSocketSource;
 using BodyReader = services::http::BodyFramer<PollingSocketSource>;
 
 float kmToNauticalMiles(float km) { return km / kKmPerNm; }
@@ -194,6 +137,25 @@ bool isOnGround(const JsonObject& plane) {
   return strcmp(plane["alt_baro"].as<const char*>(), "ground") == 0;
 }
 
+constexpr bool isRotorcraft(std::string_view category, std::string_view type) {
+  if (category == "A7") {
+    return true;
+  }
+  // ICAO designators for common helicopters whose transponder gives no category.
+  constexpr std::string_view kHelicopterTypes[] = {
+      "A109", "A119", "A139", "A169", "A189", "AS32", "AS50", "AS55", "AS65",
+      "B06", "B105", "B212", "B407", "B412", "B429", "B505", "BK17", "EC20",
+      "EC25", "EC30", "EC35", "EC45", "EC55", "EC75", "H135", "H145", "H160",
+      "H47", "H53", "H60", "NH90", "R22", "R44", "R66", "S61", "S70", "S76", "S92",
+  };
+  for (auto helicopter : kHelicopterTypes) {
+    if (type == helicopter) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void copyJsonStringTrimmed(const JsonObject& obj, const char* key, char* out,
                            size_t out_len) {
   out[0] = '\0';
@@ -232,6 +194,7 @@ void formatAltitudeTag(const JsonObject& plane, char* out, size_t out_len) {
 }
 
 void fillTagFields(Aircraft* ac, const JsonObject& plane) {
+  copyJsonStringTrimmed(plane, "hex", ac->hex, sizeof(ac->hex));
   copyJsonStringTrimmed(plane, "flight", ac->callsign, sizeof(ac->callsign));
   if (ac->callsign[0] == '\0') {
     copyJsonStringTrimmed(plane, "hex", ac->callsign, sizeof(ac->callsign));
@@ -276,8 +239,8 @@ size_t snapshotAircraft(Aircraft* out, size_t max_out,
   return count;
 }
 
-bool fetchUpdate(double center_lat, double center_lon, float fetch_radius_km) {
-  const float dist_nm = kmToNauticalMiles(fetch_radius_km);
+bool fetchUpdate(double center_lat, double center_lon) {
+  const float dist_nm = kmToNauticalMiles(config::kAdsbFetchRadiusKm);
 
   String url = kApiBase;
   url += String(center_lat, 6);
@@ -292,12 +255,13 @@ bool fetchUpdate(double center_lat, double center_lon, float fetch_radius_km) {
   for (const char* key :
        {"lat", "lon", "true_heading", "mag_heading", "track", "dir", "gs",
         "tas", "ias", "alt_baro", "alt_geom", "seen_pos", "flight", "hex", "t",
-        "category"}) {
+        "category", "dbFlags"}) {
     f[key] = true;
   }
 
-  WiFiClientSecure client;
+  services::http::CooperativeTlsClient client;
   client.setInsecure();
+  client.setHandshakeTimeout(kHandshakeTimeoutSec);
 
   HTTPClient http;
   if (!http.begin(client, url)) {
@@ -333,7 +297,7 @@ bool fetchUpdate(double center_lat, double center_lon, float fetch_radius_km) {
           ? services::http::BodyFraming::kChunked
           : services::http::BodyFraming::kIdentity;
 
-  PollingSocketSource source(http, *stream, millis() + kRequestTimeoutMs);
+  PollingSocketSource source(http, *stream, kRequestTimeoutMs, pollNetwork);
   BodyReader body(source, framing, http.getSize());
   JsonDocument doc;
   const DeserializationError err =
@@ -358,6 +322,8 @@ bool fetchUpdate(double center_lat, double center_lon, float fetch_radius_km) {
   // thread never sees a half-updated list.
   Aircraft parsed[kMaxAircraft];
   size_t n = 0;
+  unsigned military_count = 0;
+  unsigned rotorcraft_count = 0;
   JsonArray ac = doc["ac"].as<JsonArray>();
   if (!ac.isNull()) {
     for (JsonObject plane : ac) {
@@ -367,7 +333,9 @@ bool fetchUpdate(double center_lat, double center_lon, float fetch_radius_km) {
       if (!plane["lat"].is<float>() || !plane["lon"].is<float>()) {
         continue;
       }
-      if (isOnGround(plane) && !config::kAdsbShowGroundAircraft) {
+      const bool rotorcraft = isRotorcraft(plane["category"] | "", plane["t"] | "");
+      const bool on_ground = isOnGround(plane);
+      if (on_ground && !rotorcraft && !config::kAdsbShowGroundAircraft) {
         continue;
       }
 
@@ -375,7 +343,11 @@ bool fetchUpdate(double center_lat, double center_lon, float fetch_radius_km) {
       parsed[n].lon = plane["lon"].as<float>();
       parsed[n].nose_deg = pickNoseHeading(plane);
       parsed[n].track_deg = pickTrackHeading(plane);
-      parsed[n].gs_knots = pickGroundSpeed(plane);
+      parsed[n].gs_knots = on_ground ? (plane["gs"] | 0.0f) : pickGroundSpeed(plane);
+      parsed[n].military = (plane["dbFlags"].as<uint32_t>() & kMilitaryDbFlag) != 0;
+      parsed[n].rotorcraft = rotorcraft;
+      military_count += parsed[n].military;
+      rotorcraft_count += rotorcraft;
 
       // seen_pos: seconds since this position was measured. Use it as the
       // dead-reckoning age offset, capped so a very stale fix isn't flung far.
@@ -391,7 +363,9 @@ bool fetchUpdate(double center_lat, double center_lon, float fetch_radius_km) {
   }
 
   publish(parsed, n);
-  Serial.printf("adsb: %u aircraft\n", static_cast<unsigned>(n));
+  Serial.printf("adsb: %u aircraft (%u military, %u rotorcraft, %.0f km query)\n",
+                static_cast<unsigned>(n), military_count, rotorcraft_count,
+                config::kAdsbFetchRadiusKm);
   return true;
 }
 

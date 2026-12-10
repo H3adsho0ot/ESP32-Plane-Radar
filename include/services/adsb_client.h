@@ -15,9 +15,12 @@ struct Aircraft {
    *  Added to the elapsed time when dead-reckoning so the drawn position
    *  reflects the estimated current location, not the already-stale fix. */
   uint32_t pos_age_ms;
+  char hex[8];
   char callsign[9];
   char type[5];
   char alt[12];
+  bool military;
+  bool rotorcraft;
 };
 
 constexpr size_t kMaxAircraft = 64;
@@ -47,7 +50,7 @@ unsigned long lastUpdateMs();
 using PollFn = void (*)();
 void setPollFn(PollFn fn);
 
-/** Fetch aircraft within fetch_radius_km of center_lat/lon from adsb.fi. */
-bool fetchUpdate(double center_lat, double center_lon, float fetch_radius_km);
+/** Fetch aircraft from adsb.fi at the configured radius around the radar center. */
+bool fetchUpdate(double center_lat, double center_lon);
 
 }  // namespace services::adsb

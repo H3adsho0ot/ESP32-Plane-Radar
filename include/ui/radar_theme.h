@@ -11,8 +11,6 @@ constexpr int kCenterY = kSize / 2;
 /** Outermost grid ring (inside edge labels). */
 constexpr int kGridOuterRadius = 107;
 
-/** N: offset from top edge (top_center, negative = up). */
-constexpr int kCardinalNorthOffsetY = -1;
 /** S: offset from bottom edge (bottom_center, positive = down). */
 constexpr int kCardinalSouthOffsetY = 3;
 
@@ -26,15 +24,15 @@ constexpr int kScaleBelowCardinalPx = 3;
 
 constexpr int kRingCount = 4;
 
-/** Shared grid stroke: drawWideLine half-width (~2 px total); rings use the same px count. */
-constexpr float kGridStrokeHalfWidth = 1.0f;
+/** Grid stroke half-width in pixels. */
+constexpr float kGridStrokeHalfWidth = 0.5f;
 
 constexpr int kCenterDotRadius = 2;
 
-/** Filled aircraft symbol (nose triangle). */
+/** Aircraft silhouette dimensions. */
 constexpr int kAircraftNoseLenPx = 8;
-constexpr int kAircraftTailLenPx = 3;
-constexpr int kAircraftTailHalfPx = 4;
+constexpr int kAircraftTailLenPx = 6;
+constexpr int kAircraftTailHalfPx = 3;
 /** Track vector: ground distance covered in this many seconds at current gs. */
 constexpr float kAircraftTrackHorizonSec = 60.0f;
 /** Minimum visible vector when gs > 0 (px). */
@@ -57,30 +55,24 @@ constexpr int kAircraftInsideRingInsetPx =
     kAircraftNoseLenPx + kAircraftTailHalfPx + 1;
 
 /** Beyond-ring traffic: bearing cues on screen rim (correct direction, fixed radius). */
-constexpr int kBeyondRingDotRadiusPx = 4;
+constexpr int kBeyondRingDotRadiusPx = 2;
 constexpr int kBeyondRingScreenMarginPx = 2;
 /** Target cap height (px) for aircraft tags (bold, slightly above scale label). */
 constexpr int kAircraftTagLabelHeightPx = 13;
 
 /** RGB565 palette targets (applied in initPalette). */
-constexpr uint8_t kBgR = 4;
-constexpr uint8_t kBgG = 10;
-constexpr uint8_t kBgB = 28;
-constexpr uint8_t kGridR = 16;
-constexpr uint8_t kGridG = 100;
-constexpr uint8_t kGridB = 32;
-constexpr uint8_t kAircraftR = 255;
-constexpr uint8_t kAircraftG = 0;
-constexpr uint8_t kAircraftB = 0;
-constexpr uint8_t kTrackR = 255;
-constexpr uint8_t kTrackG = 0;
-constexpr uint8_t kTrackB = 255;
-constexpr uint8_t kTagTypeR = 255;
-constexpr uint8_t kTagTypeG = 200;
-constexpr uint8_t kTagTypeB = 0;
-constexpr uint8_t kTagAltR = 90;
-constexpr uint8_t kTagAltG = 200;
-constexpr uint8_t kTagAltB = 255;
+constexpr uint8_t kBgR = 12;
+constexpr uint8_t kBgG = 22;
+constexpr uint8_t kBgB = 36;
+constexpr uint8_t kGridR = 74;
+constexpr uint8_t kGridG = 108;
+constexpr uint8_t kGridB = 140;
+constexpr uint8_t kAircraftR = 225;
+constexpr uint8_t kAircraftG = 240;
+constexpr uint8_t kAircraftB = 255;
+constexpr uint8_t kTrackR = 109;
+constexpr uint8_t kTrackG = 171;
+constexpr uint8_t kTrackB = 196;
 constexpr uint8_t kRunwayR = 56;
 constexpr uint8_t kRunwayG = 150;
 constexpr uint8_t kRunwayB = 170;
@@ -95,8 +87,6 @@ extern uint16_t kColorLabel;
 extern uint16_t kColorCenter;
 extern uint16_t kColorAircraft;
 extern uint16_t kColorTrackVector;
-extern uint16_t kColorTagType;
-extern uint16_t kColorTagAltitude;
 extern uint16_t kColorRunway;
 extern uint16_t kColorRunwayLabel;
 

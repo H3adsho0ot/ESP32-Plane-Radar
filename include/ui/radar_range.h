@@ -36,12 +36,14 @@ constexpr size_t kRangePresetCount =
 
 /** Load saved range and distance units from flash. Call once after boot. */
 void rangeInit();
-/** Cycle preset and save to flash. */
+/** Cycle the active preset. */
 void rangeNext();
+/** Save the active preset to flash. */
+void rangeSave();
 const RangePreset& rangeCurrent();
 uint8_t rangeIndex();
-/** ADSB fetch radius (km): scaled to screen edge so beyond-ring dots have data. */
-float fetchRadiusKm();
+/** Distance from the center to the screen rim at the active zoom. */
+float screenRadiusKm();
 
 bool useMiles();
 bool showRunways();
