@@ -22,14 +22,27 @@ jobs:
       packages: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
 
+      - name: Set up Docker with the multi-platform image store
+        uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # v5
+        with:
+          daemon-config: |
+            {
+              "features": { "containerd-snapshotter": true },
+              "registry-mirrors": ["https://mirror.gcr.io"]
+            }
+
       - name: Build and verify the radar map server
         run: |
-          docker build --tag plane-radar-map:test map-server
-          docker run --detach --name plane-radar-map-test --publish 127.0.0.1:8080:8080 plane-radar-map:test
+          image="ghcr.io/${GITHUB_REPOSITORY,,}-map-server"
+          docker buildx build --platform linux/amd64,linux/arm64 --load \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$image:latest" --tag "$image:sha-$GITHUB_SHA" map-server
+          docker run --detach --name plane-radar-map-test --publish 127.0.0.1:8080:8080 "$image:latest"
           trap 'docker logs plane-radar-map-test; docker rm --force plane-radar-map-test' EXIT
 
           style_url=http://127.0.0.1:8080/styles/fiord-color
@@ -45,8 +58,5 @@ jobs:
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}-map-server"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker buildx create --use --driver docker-container
-          docker buildx build --platform linux/amd64,linux/arm64 --push \
-            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --tag "$image:latest" --tag "$image:sha-$GITHUB_SHA" map-server
+          docker push "$image:sha-$GITHUB_SHA"
+          docker push "$image:latest"
