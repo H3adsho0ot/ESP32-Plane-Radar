@@ -109,11 +109,35 @@ credits appear when the radar starts and are linked from the setup page.
 
 The `map-server/` configuration serves [Fiord Color](https://openmaptiles.org/styles/fiord-color/)
 adapted for the radar with blue water, gold roads and no place labels. It
-uses [OpenFreeMap](https://openfreemap.org/) tiles. Run `npm ci` in
-`map-server/`, then `npm start -- --bind <LAN-IP>`. In the radar portal,
-enter `http://<LAN-IP>:8080/styles/fiord-color`. Keep TileServer GL running
-while the ESP32 uses the background map. OpenFreeMap receives tile requests
-for the area shown on the radar.
+uses [OpenFreeMap](https://openfreemap.org/) tiles. The host needs internet
+access, and OpenFreeMap receives tile requests for the area shown on the radar.
+
+### Run the map server with Docker
+
+The [Map Server workflow](.github/workflows/map-server.yml) checks the radar's
+JPEG endpoint and publishes a Linux image for AMD64 and ARM64 to the
+[GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
+It runs when `map-server/` or its workflow changes on `main`, or when started
+manually from **Actions → Map Server** on `main`. For a private package, sign
+in on your Docker host with `docker login ghcr.io`, your GitHub username and
+a personal access token (classic) with `read:packages`.
+
+Replace `192.168.1.50` with the Docker host's LAN IP and run this on that host.
+Keep port 8080 within your LAN and leave router port forwarding disabled.
+
+```bash
+docker run -d --name plane-radar-map --restart unless-stopped --pull always \
+  -p 192.168.1.50:8080:8080 ghcr.io/h3adsho0ot/esp32-plane-radar-map-server:latest
+```
+
+In the ESP32 setup portal, set **OpenMapTiles style URL** to
+`http://192.168.1.50:8080/styles/fiord-color`, using the same LAN IP.
+To update, remove the running container with `docker rm -f plane-radar-map`
+and run the same command again. The image includes the configuration and
+style files.
+
+For a local Node.js installation, run `npm ci` in `map-server/`, followed by
+`npm start -- --bind <LAN-IP>`.
 
 Fiord Color by MapTiler and OpenMapTiles contributors, based on the
 CartoDB basemap by Stamen and Paul Norman. See the [Fiord license](map-server/FIORD-LICENSE.md).
