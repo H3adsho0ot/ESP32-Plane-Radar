@@ -138,10 +138,14 @@ style files.
 
 ### Run the map server with Docker Compose
 
-Save [compose.yaml](compose.yaml) on your Docker host. In the same directory,
-create a `.env` file containing `MAP_SERVER_LAN_IP=192.168.1.50` with your
-host's LAN IP. Run `docker compose up -d` to start the server or apply an
-image update. Use the same style URL in the ESP32 setup portal.
+Save [compose.yaml](compose.yaml) on your Docker host and run
+`docker compose up -d`. The service joins the existing Docker network `proxy`
+without publishing a host port. Attach your reverse proxy to the same network
+and forward requests to `http://map-server:8080`.
+
+In the ESP32 setup portal, set **OpenMapTiles style URL** to the proxy's HTTP
+address followed by `/styles/fiord-color`. Keep that route available over HTTP
+because the firmware requires an `http://` URL.
 
 For a local Node.js installation, run `npm ci` in `map-server/`, followed by
 `npm start -- --bind <LAN-IP>`.

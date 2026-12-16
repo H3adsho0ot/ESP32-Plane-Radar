@@ -3,7 +3,9 @@ services:
     image: ghcr.io/h3adsho0ot/esp32-plane-radar-map-server:latest
     pull_policy: always
     restart: unless-stopped
-    ports:
-      - host_ip: "${MAP_SERVER_LAN_IP:?Set MAP_SERVER_LAN_IP to the Docker host LAN IP}"
-        published: "8080"
-        target: 8080
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true
