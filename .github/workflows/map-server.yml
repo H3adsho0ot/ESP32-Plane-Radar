@@ -38,7 +38,8 @@ jobs:
       - name: Build and verify the radar map server
         run: |
           image="ghcr.io/${GITHUB_REPOSITORY,,}-map-server"
-          docker buildx build --platform linux/amd64,linux/arm64 --load \
+          docker buildx build --platform linux/amd64,linux/arm64 --provenance=false \
+            --output type=image,oci-mediatypes=false \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --tag "$image:latest" --tag "$image:sha-$GITHUB_SHA" map-server
@@ -62,3 +63,4 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           docker push "$image:sha-$GITHUB_SHA"
           docker push "$image:latest"
+          docker buildx imagetools inspect "$image:latest"
