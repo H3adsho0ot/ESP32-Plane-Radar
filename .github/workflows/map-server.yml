@@ -45,9 +45,11 @@ jobs:
           docker run --detach --name plane-radar-map-test --publish 127.0.0.1:8080:8080 "$image:latest"
           trap 'docker logs plane-radar-map-test; docker rm --force plane-radar-map-test' EXIT
 
-          style_url=http://127.0.0.1:8080/styles/fiord-color
-          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-max-time 60 --max-time 10 \
-            "$style_url/style.json" --output /dev/null
+          server_url=http://127.0.0.1:8080
+          curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 2 --max-time 5 \
+            "$server_url/health" --output /dev/null
+          style_url="$server_url/styles/fiord-color"
+          curl --fail --silent --show-error --max-time 10 "$style_url/style.json" --output /dev/null
           curl --fail --silent --show-error --retry 2 --max-time 45 \
             "$style_url/static/13.25,52.44,13.55,52.60/320x240.jpg?padding=0" --output radar-map.jpg
           test "$(file --brief --mime-type radar-map.jpg)" = image/jpeg
