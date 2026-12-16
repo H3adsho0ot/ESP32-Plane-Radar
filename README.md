@@ -136,6 +136,13 @@ To update, remove the running container with `docker rm -f plane-radar-map`
 and run the same command again. The image includes the configuration and
 style files.
 
+### Run the map server with Docker Compose
+
+Save [compose.yaml](compose.yaml) on your Docker host. In the same directory,
+create a `.env` file containing `MAP_SERVER_LAN_IP=192.168.1.50` with your
+host's LAN IP. Run `docker compose up -d` to start the server or apply an
+image update. Use the same style URL in the ESP32 setup portal.
+
 For a local Node.js installation, run `npm ci` in `map-server/`, followed by
 `npm start -- --bind <LAN-IP>`.
 
